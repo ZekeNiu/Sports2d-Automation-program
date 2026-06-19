@@ -1,0 +1,39 @@
+# Private inputs and generated outputs
+Inputs/
+Outputs/
+Work/
+Model/
+
+# Large biomechanics and video artifacts
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.m4v
+*.wmv
+*.trc
+*.mot
+*.c3d
+*.osim
+*.sto
+*.toml
+*.log
+logs.txt
+opensim_logs.txt
+
+# Python and local tooling
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
