@@ -23,6 +23,8 @@ Windows helper for running [Sports2D](https://github.com/davidpagnon/Sports2D) o
 3. Select videos, enter parameters, and run.
 4. Open the generated `interactive_report.html` or the recommended OpenSim files in the output folder.
 
+For detailed Chinese instructions, see [`使用说明.md`](使用说明.md).
+
 The launcher uses:
 
 ```bat

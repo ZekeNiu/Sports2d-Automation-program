@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import os
 import re
 import shutil
 import subprocess
@@ -26,6 +25,7 @@ from .settings import (
     WORK_DIR,
     RunSettings,
 )
+from .video_utils import OrientationInfo, normalize_video_orientation
 
 LogFn = Callable[[str], None]
 
@@ -77,17 +77,17 @@ def run_job(
     safe_group = _safe_name(job.input_group, "group")
     safe_stem = _safe_name(job.video_path.stem, "video")
     safe_video = input_dir / f"{safe_stem}_{token}{job.video_path.suffix.lower()}"
-    _link_or_copy(job.video_path, safe_video)
+    analysis_video, orientation = prepare_analysis_video(job.video_path, safe_video)
 
     config_path = run_root / "config.toml"
-    config = build_config(safe_video.name, input_dir, result_dir, settings)
+    config = build_config(analysis_video.name, input_dir, result_dir, settings)
     config_path.write_text(toml.dumps(config), encoding="utf-8")
 
     output_parent = OUTPUTS_DIR / f"{safe_group}_{token}"
     output_parent.mkdir(parents=True, exist_ok=True)
-    final_output = _available_output_dir(output_parent / f"{safe_video.stem}_Sports2D")
+    final_output = _available_output_dir(output_parent / f"{analysis_video.stem}_Sports2D")
     final_output.mkdir(parents=True, exist_ok=True)
-    _write_display_name(final_output, job, safe_group, safe_video.stem)
+    _write_display_name(final_output, job, safe_group, analysis_video.stem, orientation)
     run_log = final_output / "run.log"
 
     _emit_log(log, f"Starting: {job.video_path}")
@@ -97,7 +97,10 @@ def run_job(
     with run_log.open("w", encoding="utf-8") as log_file:
         log_file.write(f"Command: {' '.join(command)}\n")
         log_file.write(f"Original video: {job.video_path}\n")
-        log_file.write(f"Temporary video: {safe_video}\n\n")
+        log_file.write(f"Analysis video: {analysis_video}\n")
+        log_file.write(f"Original dimensions: {orientation.raw_width}x{orientation.raw_height}\n")
+        log_file.write(f"Rotation metadata: {orientation.rotation_degrees} degrees\n")
+        log_file.write(f"Orientation normalized: {orientation.normalized}\n\n")
         process = subprocess.Popen(
             command,
             cwd=str(run_root),
@@ -118,12 +121,12 @@ def run_job(
                 process.terminate()
         return_code = process.wait()
 
-    produced = result_dir / f"{safe_video.stem}_Sports2D"
+    produced = result_dir / f"{analysis_video.stem}_Sports2D"
     if produced.exists():
         _copytree_contents(produced, final_output)
     else:
         _copytree_contents(result_dir, final_output)
-    _write_display_name(final_output, job, safe_group, safe_video.stem)
+    _write_display_name(final_output, job, safe_group, analysis_video.stem, orientation)
 
     success = return_code == 0 and not stop_event.is_set()
     copy_pose2sim_geometry_if_needed(final_output, log=log)
@@ -211,23 +214,31 @@ def _safe_name(value: str, fallback: str) -> str:
     return cleaned[:60] if cleaned else fallback
 
 
-def _write_display_name(output_dir: Path, job: VideoJob, safe_group: str, safe_video_stem: str) -> None:
+def prepare_analysis_video(src: Path, safe_video: Path) -> tuple[Path, OrientationInfo]:
+    info = normalize_video_orientation(src, safe_video)
+    analysis_video = safe_video.with_suffix(".mp4") if info.normalized else safe_video
+    return analysis_video, info
+
+
+def _write_display_name(
+    output_dir: Path,
+    job: VideoJob,
+    safe_group: str,
+    safe_video_stem: str,
+    orientation: OrientationInfo,
+) -> None:
     content = "\n".join(
         [
             f"Original input group: {job.input_group}",
             f"Original video: {job.video_path}",
             f"ASCII output group: {safe_group}",
             f"ASCII video stem: {safe_video_stem}",
+            f"Original dimensions: {orientation.raw_width}x{orientation.raw_height}",
+            f"Rotation metadata: {orientation.rotation_degrees} degrees",
+            f"Orientation normalized before analysis: {orientation.normalized}",
         ]
     )
     (output_dir / "display_name.txt").write_text(content + "\n", encoding="utf-8")
-
-
-def _link_or_copy(src: Path, dst: Path) -> None:
-    try:
-        os.link(src, dst)
-    except OSError:
-        shutil.copy2(src, dst)
 
 
 def _available_output_dir(preferred: Path) -> Path:

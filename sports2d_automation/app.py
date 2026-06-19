@@ -50,7 +50,7 @@ class Worker(QThread):
             if self.stop_event.is_set():
                 ok = False
                 break
-            self.log_message.emit(f"Queue {index}/{len(self.jobs)}")
+            self.log_message.emit(f"队列 {index}/{len(self.jobs)}")
             try:
                 result = run_job(job, self.settings, log=self.log_message.emit, stop_event=self.stop_event)
                 ok = ok and result.success
@@ -63,7 +63,7 @@ class Worker(QThread):
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Sports2D Batch Tool")
+        self.setWindowTitle("Sports2D 批处理工具")
         self.resize(1100, 760)
         self.jobs: list[VideoJob] = []
         self.worker: Worker | None = None
@@ -79,15 +79,15 @@ class MainWindow(QMainWindow):
 
         self.video_list = QListWidget()
         self.video_list.setSelectionMode(QListWidget.MultiSelection)
-        left.addWidget(QLabel(f"Input directory: {INPUTS_DIR}"))
+        left.addWidget(QLabel(f"输入目录：{INPUTS_DIR}"))
         left.addWidget(self.video_list, 4)
 
         row = QHBoxLayout()
-        self.refresh_button = QPushButton("Refresh")
-        self.run_selected_button = QPushButton("Run selected")
-        self.run_all_button = QPushButton("Run all")
-        self.stop_button = QPushButton("Stop")
-        self.open_outputs_button = QPushButton("Open outputs")
+        self.refresh_button = QPushButton("刷新视频")
+        self.run_selected_button = QPushButton("运行选中")
+        self.run_all_button = QPushButton("运行全部")
+        self.stop_button = QPushButton("停止")
+        self.open_outputs_button = QPushButton("打开输出目录")
         self.stop_button.setEnabled(False)
         for button in [
             self.refresh_button,
@@ -116,7 +116,7 @@ class MainWindow(QMainWindow):
         self._show_environment_issues()
 
     def _build_settings_box(self) -> QGroupBox:
-        box = QGroupBox("Analysis settings")
+        box = QGroupBox("分析参数")
         form = QFormLayout(box)
 
         self.height_input = QDoubleSpinBox()
@@ -124,70 +124,70 @@ class MainWindow(QMainWindow):
         self.height_input.setDecimals(3)
         self.height_input.setSingleStep(0.01)
         self.height_input.setValue(1.70)
-        form.addRow("Height (m)", self.height_input)
+        form.addRow("身高 (m)", self.height_input)
 
         self.mass_input = QDoubleSpinBox()
         self.mass_input.setRange(10, 250)
         self.mass_input.setDecimals(1)
         self.mass_input.setSingleStep(1)
         self.mass_input.setValue(70.0)
-        form.addRow("Mass (kg)", self.mass_input)
+        form.addRow("体重 (kg)", self.mass_input)
 
         self.visible_side_input = QComboBox()
         self.visible_side_input.addItems(["auto", "right", "left", "front", "back", "none"])
-        form.addRow("Visible side", self.visible_side_input)
+        form.addRow("可见侧", self.visible_side_input)
 
         self.time_start_input = QLineEdit()
-        self.time_start_input.setPlaceholderText("blank = start")
-        form.addRow("Start time (s)", self.time_start_input)
+        self.time_start_input.setPlaceholderText("留空=从头开始")
+        form.addRow("开始时间 (s)", self.time_start_input)
 
         self.time_end_input = QLineEdit()
-        self.time_end_input.setPlaceholderText("blank = end")
-        form.addRow("End time (s)", self.time_end_input)
+        self.time_end_input.setPlaceholderText("留空=直到结尾")
+        form.addRow("结束时间 (s)", self.time_end_input)
 
         self.person_count_input = QLineEdit("all")
-        form.addRow("Persons", self.person_count_input)
+        form.addRow("分析人数", self.person_count_input)
 
         self.do_ik_input = QCheckBox()
         self.do_ik_input.setChecked(True)
-        form.addRow("Inverse kinematics", self.do_ik_input)
+        form.addRow("逆运动学 IK", self.do_ik_input)
 
         self.augmentation_input = QCheckBox()
         self.augmentation_input.setChecked(True)
-        form.addRow("Marker augmentation", self.augmentation_input)
+        form.addRow("标记增强", self.augmentation_input)
 
         self.save_img_input = QCheckBox()
         self.save_img_input.setChecked(False)
-        form.addRow("Save frame images", self.save_img_input)
+        form.addRow("保存逐帧图片", self.save_img_input)
 
         self.save_vid_input = QCheckBox()
         self.save_vid_input.setChecked(True)
-        form.addRow("Save processed video", self.save_vid_input)
+        form.addRow("保存处理后视频", self.save_vid_input)
 
         self.simple_model_input = QCheckBox()
         self.simple_model_input.setChecked(False)
-        form.addRow("Use simple model", self.simple_model_input)
+        form.addRow("使用简单模型", self.simple_model_input)
 
         self.feet_on_floor_input = QCheckBox()
         self.feet_on_floor_input.setChecked(False)
-        form.addRow("Feet on floor", self.feet_on_floor_input)
+        form.addRow("脚贴地修正", self.feet_on_floor_input)
 
         self.mode_input = QComboBox()
         self.mode_input.addItems(["balanced", "light", "performance"])
-        form.addRow("Detection mode", self.mode_input)
+        form.addRow("检测模式", self.mode_input)
 
         self.backend_input = QComboBox()
         self.backend_input.addItems(["auto", "cpu", "cuda"])
-        form.addRow("Compute backend", self.backend_input)
+        form.addRow("计算后端", self.backend_input)
 
         self.device_input = QComboBox()
         self.device_input.addItems(["auto", "onnxruntime", "opencv", "openvino"])
-        form.addRow("Inference engine", self.device_input)
+        form.addRow("推理引擎", self.device_input)
 
         self.det_frequency_input = QSpinBox()
         self.det_frequency_input.setRange(1, 100)
         self.det_frequency_input.setValue(10)
-        form.addRow("Detection interval", self.det_frequency_input)
+        form.addRow("检测间隔", self.det_frequency_input)
 
         return box
 
@@ -198,7 +198,7 @@ class MainWindow(QMainWindow):
             item = QListWidgetItem(str(job.video_path.relative_to(INPUTS_DIR)))
             item.setData(Qt.UserRole, job)
             self.video_list.addItem(item)
-        self.log(f"Found {len(self.jobs)} video(s).")
+        self.log(f"发现 {len(self.jobs)} 个视频。")
 
     def run_selected(self) -> None:
         jobs = [item.data(Qt.UserRole) for item in self.video_list.selectedItems()]
@@ -210,7 +210,7 @@ class MainWindow(QMainWindow):
     def stop_worker(self) -> None:
         if self.worker:
             self.worker.stop()
-            self.log("Stop requested...")
+            self.log("正在请求停止...")
 
     def open_outputs(self) -> None:
         OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -218,12 +218,12 @@ class MainWindow(QMainWindow):
 
     def _start_jobs(self, jobs: list[VideoJob]) -> None:
         if not jobs:
-            QMessageBox.information(self, "No video", "Select at least one video first.")
+            QMessageBox.information(self, "没有视频", "请先选择至少一个视频。")
             return
         try:
             settings = self._collect_settings()
         except ValueError as exc:
-            QMessageBox.warning(self, "Invalid settings", str(exc))
+            QMessageBox.warning(self, "参数错误", str(exc))
             return
 
         self._set_running(True)
@@ -236,9 +236,9 @@ class MainWindow(QMainWindow):
         start = _optional_float(self.time_start_input.text())
         end = _optional_float(self.time_end_input.text())
         if (start is None) ^ (end is None):
-            raise ValueError("Start time and end time must both be filled, or both left blank.")
+            raise ValueError("开始时间和结束时间需要同时填写，或同时留空。")
         if start is not None and end is not None and end <= start:
-            raise ValueError("End time must be greater than start time.")
+            raise ValueError("结束时间必须大于开始时间。")
         persons = self.person_count_input.text().strip() or "all"
         if persons.lower() != "all":
             int(persons)
@@ -263,7 +263,7 @@ class MainWindow(QMainWindow):
 
     def _jobs_finished(self, ok: bool) -> None:
         self._set_running(False)
-        self.log("All jobs finished." if ok else "Queue ended with a failed or stopped job.")
+        self.log("全部任务完成。" if ok else "队列结束，但存在失败或被停止的任务。")
 
     def _set_running(self, running: bool) -> None:
         self.refresh_button.setEnabled(not running)
@@ -274,7 +274,7 @@ class MainWindow(QMainWindow):
     def _show_environment_issues(self) -> None:
         issues = validate_environment()
         if issues:
-            self.log("Environment issues:")
+            self.log("环境检查发现问题：")
             for issue in issues:
                 self.log(f"  - {issue}")
 

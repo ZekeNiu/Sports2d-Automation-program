@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
@@ -173,10 +174,15 @@ def _read_model_coordinates(model_path: Path) -> list[str]:
     if not model_path.exists():
         return []
     try:
-        import opensim as osim
-
-        model = osim.Model(str(model_path))
-        coordinate_set = model.getCoordinateSet()
-        return [coordinate_set.get(i).getName() for i in range(coordinate_set.getSize())]
+        root = ET.parse(model_path).getroot()
+        coordinates = []
+        for elem in root.iter():
+            if _strip_namespace(elem.tag) == "Coordinate" and "name" in elem.attrib:
+                coordinates.append(elem.attrib["name"])
+        return coordinates
     except Exception:
         return []
+
+
+def _strip_namespace(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
