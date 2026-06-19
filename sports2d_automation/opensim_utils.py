@@ -1,22 +1,7 @@
 from __future__ import annotations
 
 import re
-import xml.etree.ElementTree as ET
 from pathlib import Path
-
-
-ANGLE_TO_LAIUHLRICH = {
-    "right ankle": "ankle_angle_r",
-    "left ankle": "ankle_angle_l",
-    "right knee": "knee_angle_r",
-    "left knee": "knee_angle_l",
-    "right hip": "hip_flexion_r",
-    "left hip": "hip_flexion_l",
-    "right shoulder": "arm_flex_r",
-    "left shoulder": "arm_flex_l",
-    "right elbow": "elbow_flex_r",
-    "left elbow": "elbow_flex_l",
-}
 
 
 def fix_mot_headers_in_dir(output_dir: Path) -> None:
@@ -46,52 +31,39 @@ def fix_mot_header(mot_path: Path) -> bool:
     return changed
 
 
-def write_compatibility_report(output_dir: Path, model_path: Path) -> Path:
+def write_compatibility_report(output_dir: Path) -> Path:
     report_path = output_dir / "opensim_compatibility_report.txt"
-    model_coords = _read_model_coordinates(model_path)
-    recommended = sorted(output_dir.glob("*_LSTM.osim")) + sorted(output_dir.glob("*_LSTM_ik.mot"))
+    _remove_stale_laiuhlrich_partials(output_dir)
+    recommended_pairs = _recommended_lstm_pairs(output_dir)
     lines = [
         "OpenSim compatibility report",
-        f"Model: {model_path}",
+        "Model: Sports2D/Pose2Sim generated LSTM model",
         "",
         "Recommended OpenSim workflow:",
-        "  1. Use the matching *_LSTM.osim and *_LSTM_ik.mot files produced in this folder.",
-        "  2. Keep the whole output folder on an ASCII-only path before opening files in OpenSim.",
+        "  1. Open the matching *_LSTM.osim file generated in this output folder.",
+        "  2. Load the matching *_LSTM_ik.mot file generated for the same person.",
         "  3. Do not use *_angles_person*.mot as a full OpenSim motion; it is a Sports2D report-angle file.",
-        f"Recommended files found: {', '.join(p.name for p in recommended) if recommended else 'none'}",
+        "  4. LaiUhlrich or other external models are not used by default.",
         "",
+        "Recommended pairs found:",
     ]
-    if not model_coords:
-        lines += [
-            "Could not read model coordinates. The opensim Python package may be unavailable, or the model path is invalid.",
-            "",
-        ]
+    if recommended_pairs:
+        for osim_path, mot_path in recommended_pairs:
+            lines.append(f"  - model: {osim_path.name}; motion: {mot_path.name if mot_path else 'missing'}")
+    else:
+        lines.append("  none")
+    lines.append("")
 
     for mot_path in sorted(output_dir.glob("*.mot")):
         columns = read_mot_columns(mot_path)
         data_columns = [c for c in columns if c != "time"]
-        matched = [c for c in data_columns if c in model_coords]
-        missing_in_model = [c for c in data_columns if c not in model_coords]
-        missing_in_file = [c for c in model_coords if c not in data_columns]
         lines += [
             f"MOT: {mot_path.name}",
             f"  intended use: {_mot_intended_use(mot_path)}",
             f"  columns: {len(columns)}",
-            f"  matching model coordinates: {len(matched)}",
-            f"  file columns not in model: {', '.join(missing_in_model) if missing_in_model else 'none'}",
-            f"  model coordinates not in file: {', '.join(missing_in_file) if missing_in_file else 'none'}",
+            f"  data columns: {', '.join(data_columns) if data_columns else 'none'}",
             "",
         ]
-        if mot_path.name.endswith("_angles_person00.mot"):
-            partial = output_dir / f"{mot_path.stem}_laiuhlrich_partial.mot"
-            if write_laiuhlrich_partial_mot(mot_path, partial):
-                fix_mot_header(partial)
-                lines += [
-                    f"Experimental partial file written: {partial.name}",
-                    "  This file maps only similarly named Sports2D report angles to LaiUhlrich coordinates.",
-                    "  It is for visualization/debugging, not a complete model motion.",
-                    "",
-                ]
 
     report_path.write_text("\n".join(lines), encoding="utf-8")
     return report_path
@@ -101,8 +73,6 @@ def _mot_intended_use(mot_path: Path) -> str:
     name = mot_path.name.lower()
     if "_lstm_ik.mot" in name:
         return "OpenSim inverse-kinematics motion"
-    if "_laiuhlrich_partial.mot" in name:
-        return "experimental partial coordinate mapping; not a complete model motion"
     if "_angles_person" in name:
         return "Sports2D angle report; use for charts/Excel only"
     return "unknown"
@@ -112,48 +82,6 @@ def read_mot_columns(mot_path: Path) -> list[str]:
     lines = mot_path.read_text(encoding="utf-8", errors="replace").splitlines()
     parsed = _parse_mot_lines(lines)
     return parsed[1] if parsed else []
-
-
-def write_laiuhlrich_partial_mot(source_mot: Path, target_mot: Path) -> bool:
-    import pandas as pd
-
-    lines = source_mot.read_text(encoding="utf-8", errors="replace").splitlines()
-    parsed = _parse_mot_lines(lines)
-    if parsed is None:
-        return False
-    _, columns, data_start = parsed
-    df = pd.read_csv(source_mot, sep="\t", skiprows=data_start, names=columns)
-    keep = ["time"]
-    renamed = {"time": "time"}
-    for source, target in ANGLE_TO_LAIUHLRICH.items():
-        if source in df.columns:
-            keep.append(source)
-            renamed[source] = target
-    if len(keep) == 1:
-        return False
-    out = df[keep].rename(columns=renamed)
-    _write_mot_dataframe(out, target_mot)
-    return True
-
-
-def _write_mot_dataframe(df, path: Path) -> None:
-    header = [
-        "Coordinates",
-        "version=1",
-        f"nRows={len(df)}",
-        f"nColumns={len(df.columns)}",
-        "inDegrees=yes",
-        "",
-        "Units are S.I. units (second, meters, Newtons, ...)",
-        "Partial coordinate file generated from Sports2D report angles.",
-        "",
-        "endheader",
-        "\t".join(df.columns),
-    ]
-    with path.open("w", encoding="utf-8") as handle:
-        for line in header:
-            handle.write(line + "\n")
-        df.to_csv(handle, sep="\t", index=False, header=False, lineterminator="\n")
 
 
 def _parse_mot_lines(lines: list[str]) -> tuple[int, list[str], int] | None:
@@ -170,19 +98,17 @@ def _parse_mot_lines(lines: list[str]) -> tuple[int, list[str], int] | None:
     return end_idx, columns, column_idx + 1
 
 
-def _read_model_coordinates(model_path: Path) -> list[str]:
-    if not model_path.exists():
-        return []
-    try:
-        root = ET.parse(model_path).getroot()
-        coordinates = []
-        for elem in root.iter():
-            if _strip_namespace(elem.tag) == "Coordinate" and "name" in elem.attrib:
-                coordinates.append(elem.attrib["name"])
-        return coordinates
-    except Exception:
-        return []
+def _recommended_lstm_pairs(output_dir: Path) -> list[tuple[Path, Path | None]]:
+    pairs = []
+    for osim_path in sorted(output_dir.glob("*_LSTM.osim")):
+        mot_path = osim_path.with_name(f"{osim_path.stem}_ik.mot")
+        pairs.append((osim_path, mot_path if mot_path.exists() else None))
+    return pairs
 
 
-def _strip_namespace(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
+def _remove_stale_laiuhlrich_partials(output_dir: Path) -> None:
+    for path in output_dir.glob("*_laiuhlrich_partial.mot"):
+        try:
+            path.unlink()
+        except OSError:
+            pass

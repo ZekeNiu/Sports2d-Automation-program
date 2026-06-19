@@ -8,6 +8,8 @@ from typing import Callable
 
 import pandas as pd
 
+from .ik_diagnostics import read_ik_quality_summary, write_ik_quality_report
+
 LogFn = Callable[[str], None]
 
 CORE_MARKERS = [
@@ -84,14 +86,17 @@ def generate_reports(output_dir: Path, original_video: Path | None = None, log: 
     primary_name = sorted(dataframes)[0]
     primary_df = dataframes[primary_name]
     write_excel_report(output_dir / "angles_report.xlsx", dataframes)
+    write_ik_quality_report(output_dir)
     report_video = transcode_report_video(output_dir, log=log)
     marker_payload = build_marker_payload(output_dir)
+    ik_summary = read_ik_quality_summary(output_dir)
     write_interactive_html(
         output_dir / "interactive_report.html",
         primary_df,
         output_dir=output_dir,
         report_video=report_video,
         marker_payload=marker_payload,
+        ik_summary=ik_summary,
         original_video=original_video,
     )
     log(f"Report written: {output_dir / 'interactive_report.html'}")
@@ -220,6 +225,7 @@ def read_trc_markers(trc_path: Path) -> dict:
         frames.append(markers)
 
     edges = [edge for edge in SKELETON_EDGES if edge[0] in selected and edge[1] in selected]
+    frames = _display_marker_frames(frames, selected)
     return {
         "available": True,
         "source": trc_path.name,
@@ -236,6 +242,7 @@ def write_interactive_html(
     output_dir: Path,
     report_video: Path | None,
     marker_payload: dict,
+    ik_summary: list[str],
     original_video: Path | None = None,
 ) -> None:
     angle_cols = [c for c in df.columns if c != "time"]
@@ -265,6 +272,7 @@ def write_interactive_html(
     other_osim = sorted(p for p in output_dir.glob("*.osim") if p not in recommended)
     recommended_html = _links_html(recommended) or '<span class="muted">No LSTM IK .osim/.mot pair found.</span>'
     other_html = _links_html(other_osim) or '<span class="muted">None</span>'
+    ik_summary_html = _summary_html(ik_summary)
 
     doc = f"""<!doctype html>
 <html lang="en">
@@ -277,7 +285,7 @@ def write_interactive_html(
     h1 {{ font-size: 22px; margin: 0 0 12px; }}
     .layout {{ display: grid; grid-template-columns: minmax(420px, 1fr) 420px; gap: 18px; align-items: start; }}
     #plot {{ width: 100%; height: 560px; }}
-    #markerPlot {{ width: 100%; height: 360px; }}
+    #markerPlot {{ width: 100%; height: 430px; }}
     video {{ width: 100%; max-height: 300px; background: #111; }}
     table {{ width: 100%; border-collapse: collapse; font-size: 12px; }}
     th, td {{ border-bottom: 1px solid #ddd; padding: 4px 6px; text-align: right; }}
@@ -299,9 +307,13 @@ def write_interactive_html(
       <div class="panel">
         <strong>Recommended OpenSim files</strong>
         <div>{recommended_html}</div>
-        <p class="muted">Use the LSTM .osim with the matching LSTM IK .mot. Do not use the raw Sports2D angle MOT as a full OpenSim motion.</p>
+        <p class="muted">Use the Sports2D/Pose2Sim LSTM .osim with the matching LSTM IK .mot. Do not use the raw Sports2D angle MOT as a full OpenSim motion.</p>
         <strong>Other OpenSim models</strong>
         <div>{other_html}</div>
+      </div>
+      <div class="panel">
+        <strong>IK quality notes</strong>
+        {ik_summary_html}
       </div>
       <div class="panel">
         <strong id="timeLabel">time: --</strong>
@@ -348,11 +360,12 @@ def write_interactive_html(
     }}
 
     function markerTraces(frame) {{
+      const sideColor = name => name.startsWith("R") ? "#2563eb" : name.startsWith("L") ? "#dc2626" : "#111827";
       const markerTrace = {{
         type: "scatter3d",
-        mode: "markers+text",
+        mode: "markers",
         x: [], y: [], z: [], text: [],
-        marker: {{size: 3, color: "#1f77b4"}},
+        marker: {{size: 4, color: []}},
         textposition: "top center",
         showlegend: false
       }};
@@ -360,13 +373,14 @@ def write_interactive_html(
         type: "scatter3d",
         mode: "lines",
         x: [], y: [], z: [],
-        line: {{width: 5, color: "#2d3748"}},
+        line: {{width: 7, color: "#374151"}},
         showlegend: false
       }};
       for (const name of markerData.markers || []) {{
         const point = frame[name];
         if (!point) continue;
         markerTrace.x.push(point[0]); markerTrace.y.push(point[1]); markerTrace.z.push(point[2]); markerTrace.text.push(name);
+        markerTrace.marker.color.push(sideColor(name));
       }}
       for (const edge of markerData.edges || []) {{
         const a = frame[edge[0]], b = frame[edge[1]];
@@ -383,8 +397,15 @@ def write_interactive_html(
       const idx = nearestIndex(markerData.times, time);
       Plotly.react("markerPlot", markerTraces(markerData.frames[idx]), {{
         margin: {{l: 0, r: 0, t: 22, b: 0}},
-        title: "3D marker preview: " + markerData.source,
-        scene: {{aspectmode: "data", xaxis: {{title: "X"}}, yaxis: {{title: "Y"}}, zaxis: {{title: "Z"}}}}
+        title: "TRC marker preview: " + markerData.source,
+        scene: {{
+          aspectmode: "data",
+          camera: {{projection: {{type: "orthographic"}}, eye: {{x: 1.6, y: -2.1, z: 1.2}}}},
+          xaxis: {{title: "left-right (m)", zeroline: true, showgrid: true}},
+          yaxis: {{title: "front-back (m)", zeroline: true, showgrid: true}},
+          zaxis: {{title: "vertical (m)", zeroline: true, showgrid: true}}
+        }},
+        annotations: [{{text: "Marker preview only; not a full OpenSim model.", showarrow: false, xref: "paper", yref: "paper", x: 0, y: 1.08}}]
       }}, {{responsive: true}});
     }}
 
@@ -426,6 +447,44 @@ def _find_marker_trc(output_dir: Path) -> Path | None:
         return candidates[0]
     candidates = sorted(output_dir.glob("*_m_person*.trc"))
     return candidates[0] if candidates else None
+
+
+def _display_marker_frames(frames: list[dict], marker_names: list[str]) -> list[dict]:
+    xs, ys, zs = [], [], []
+    for frame in frames:
+        for marker in marker_names:
+            point = frame.get(marker)
+            if not point or any(value is None for value in point):
+                continue
+            xs.append(point[0])
+            ys.append(point[1])
+            zs.append(point[2])
+    if not xs or not ys or not zs:
+        return frames
+
+    center_x = (min(xs) + max(xs)) / 2
+    center_z = (min(zs) + max(zs)) / 2
+    floor_y = min(ys)
+    converted = []
+    for frame in frames:
+        converted_frame = {}
+        for marker, point in frame.items():
+            if not point or any(value is None for value in point):
+                converted_frame[marker] = point
+                continue
+            converted_frame[marker] = [
+                point[0] - center_x,
+                point[2] - center_z,
+                point[1] - floor_y,
+            ]
+        converted.append(converted_frame)
+    return converted
+
+
+def _summary_html(items: list[str]) -> str:
+    if not items:
+        return '<p class="muted">No IK quality report was generated.</p>'
+    return "<ul>" + "".join(f"<li>{html.escape(item)}</li>" for item in items) + "</ul>"
 
 
 def _links_html(paths: list[Path]) -> str:

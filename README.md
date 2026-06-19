@@ -14,7 +14,9 @@ Windows helper for running [Sports2D](https://github.com/davidpagnon/Sports2D) o
   - `interactive_report.html`
   - `report_video.mp4`
   - `opensim_compatibility_report.txt`
+  - `ik_quality_report.txt`
   - `display_name.txt`
+  - an optional official Sports2D demo benchmark output from the GUI
 
 ## Usage
 
@@ -41,6 +43,8 @@ For OpenSim, prefer the matching pair:
 - `*_LSTM_ik.mot`
 
 Do not use `*_angles_person*.mot` as a full OpenSim motion file. That file contains Sports2D report angles for charts and spreadsheets, not complete model coordinates.
+
+External models such as LaiUhlrich are not used by default. The wrapper now follows the Sports2D/Pose2Sim workflow: open the generated LSTM `.osim` model with its matching LSTM IK `.mot`.
 
 Outputs are intentionally stored in ASCII-only directories because OpenSim on Windows can fail to open files when any parent directory contains non-ASCII characters.
 

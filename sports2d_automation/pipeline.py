@@ -17,9 +17,9 @@ from .opensim_utils import fix_mot_headers_in_dir, write_compatibility_report
 from .reports import generate_reports
 from .settings import (
     INPUTS_DIR,
-    LAIUHLRICH_MODEL,
     OUTPUTS_DIR,
     PYTHON_EXE,
+    SPORTS2D_DEMO_VIDEO,
     SPORTS2D_EXE,
     VIDEO_EXTENSIONS,
     WORK_DIR,
@@ -34,6 +34,7 @@ LogFn = Callable[[str], None]
 class VideoJob:
     video_path: Path
     input_group: str
+    output_parent_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,32 @@ def discover_videos(inputs_dir: Path = INPUTS_DIR) -> list[VideoJob]:
     return jobs
 
 
+def official_demo_job() -> VideoJob:
+    return VideoJob(SPORTS2D_DEMO_VIDEO.resolve(), "Sports2D official demo", "official_demo_benchmark")
+
+
+def official_demo_settings() -> RunSettings:
+    return RunSettings(
+        first_person_height=1.65,
+        participant_masses=(55.0, 67.0),
+        visible_side="left,front",
+        time_start=1.2,
+        time_end=2.7,
+        nb_persons_to_detect="all",
+        person_ordering_method="greatest_displacement",
+        do_ik=True,
+        use_augmentation=True,
+        save_img=False,
+        save_vid=True,
+        show_realtime_results=False,
+        mode="balanced",
+        backend="auto",
+        device="auto",
+        det_frequency=4,
+        feet_on_floor=False,
+    )
+
+
 def run_job(
     job: VideoJob,
     settings: RunSettings,
@@ -74,7 +101,7 @@ def run_job(
     input_dir.mkdir(parents=True, exist_ok=True)
     result_dir.mkdir(parents=True, exist_ok=True)
 
-    safe_group = _safe_name(job.input_group, "group")
+    safe_group = _safe_name(job.output_parent_name or job.input_group, "group")
     safe_stem = _safe_name(job.video_path.stem, "video")
     safe_video = input_dir / f"{safe_stem}_{token}{job.video_path.suffix.lower()}"
     analysis_video, orientation = prepare_analysis_video(job.video_path, safe_video)
@@ -83,7 +110,7 @@ def run_job(
     config = build_config(analysis_video.name, input_dir, result_dir, settings)
     config_path.write_text(toml.dumps(config), encoding="utf-8")
 
-    output_parent = OUTPUTS_DIR / f"{safe_group}_{token}"
+    output_parent = OUTPUTS_DIR / safe_group if job.output_parent_name else OUTPUTS_DIR / f"{safe_group}_{token}"
     output_parent.mkdir(parents=True, exist_ok=True)
     final_output = _available_output_dir(output_parent / f"{analysis_video.stem}_Sports2D")
     final_output.mkdir(parents=True, exist_ok=True)
@@ -131,7 +158,7 @@ def run_job(
     success = return_code == 0 and not stop_event.is_set()
     copy_pose2sim_geometry_if_needed(final_output, log=log)
     fix_mot_headers_in_dir(final_output)
-    write_compatibility_report(final_output, LAIUHLRICH_MODEL)
+    write_compatibility_report(final_output)
     generate_reports(final_output, original_video=job.video_path, log=log)
 
     if success:
@@ -152,9 +179,9 @@ def build_config(video_name: str, video_dir: Path, result_dir: Path, settings: R
             "result_dir": str(result_dir),
             "time_range": settings.time_range(),
             "nb_persons_to_detect": _coerce_person_count(settings.nb_persons_to_detect),
-            "person_ordering_method": "on_click",
+            "person_ordering_method": settings.person_ordering_method,
             "first_person_height": settings.first_person_height,
-            "visible_side": [settings.visible_side],
+            "visible_side": settings.visible_side_values(),
             "show_realtime_results": settings.show_realtime_results,
             "save_vid": settings.save_vid,
             "save_img": settings.save_img,
@@ -178,7 +205,7 @@ def build_config(video_name: str, video_dir: Path, result_dir: Path, settings: R
         {
             "do_ik": settings.do_ik,
             "use_augmentation": settings.use_augmentation,
-            "participant_mass": [settings.participant_mass],
+            "participant_mass": settings.participant_mass_values(),
             "default_height": settings.first_person_height,
             "use_simple_model": settings.use_simple_model,
             "feet_on_floor": settings.feet_on_floor,

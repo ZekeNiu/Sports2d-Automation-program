@@ -27,8 +27,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .pipeline import VideoJob, discover_videos, run_job, validate_environment
-from .settings import INPUTS_DIR, OUTPUTS_DIR, RunSettings
+from .pipeline import VideoJob, discover_videos, official_demo_job, official_demo_settings, run_job, validate_environment
+from .settings import INPUTS_DIR, OUTPUTS_DIR, SPORTS2D_DEMO_VIDEO, RunSettings
 
 
 class Worker(QThread):
@@ -86,6 +86,7 @@ class MainWindow(QMainWindow):
         self.refresh_button = QPushButton("刷新视频")
         self.run_selected_button = QPushButton("运行选中")
         self.run_all_button = QPushButton("运行全部")
+        self.run_demo_button = QPushButton("运行官方 Demo 测试")
         self.stop_button = QPushButton("停止")
         self.open_outputs_button = QPushButton("打开输出目录")
         self.stop_button.setEnabled(False)
@@ -93,6 +94,7 @@ class MainWindow(QMainWindow):
             self.refresh_button,
             self.run_selected_button,
             self.run_all_button,
+            self.run_demo_button,
             self.stop_button,
             self.open_outputs_button,
         ]:
@@ -109,6 +111,7 @@ class MainWindow(QMainWindow):
         self.refresh_button.clicked.connect(self.refresh_videos)
         self.run_selected_button.clicked.connect(self.run_selected)
         self.run_all_button.clicked.connect(self.run_all)
+        self.run_demo_button.clicked.connect(self.run_official_demo)
         self.stop_button.clicked.connect(self.stop_worker)
         self.open_outputs_button.clicked.connect(self.open_outputs)
 
@@ -133,9 +136,12 @@ class MainWindow(QMainWindow):
         self.mass_input.setValue(70.0)
         form.addRow("体重 (kg)", self.mass_input)
 
-        self.visible_side_input = QComboBox()
-        self.visible_side_input.addItems(["auto", "right", "left", "front", "back", "none"])
+        self.visible_side_input = QLineEdit("auto")
+        self.visible_side_input.setPlaceholderText("auto，或 left,front 这类多人列表")
         form.addRow("可见侧", self.visible_side_input)
+        visible_side_hint = QLabel("官方 IK 示例会给不同人设置不同可见侧；深蹲、举重等动作若 OpenSim 扭曲，可尝试 front/back/left/right。")
+        visible_side_hint.setWordWrap(True)
+        form.addRow("", visible_side_hint)
 
         self.time_start_input = QLineEdit()
         self.time_start_input.setPlaceholderText("留空=从头开始")
@@ -207,6 +213,12 @@ class MainWindow(QMainWindow):
     def run_all(self) -> None:
         self._start_jobs(self.jobs)
 
+    def run_official_demo(self) -> None:
+        if not SPORTS2D_DEMO_VIDEO.exists():
+            QMessageBox.warning(self, "找不到 Demo", f"未找到官方 Demo 视频：{SPORTS2D_DEMO_VIDEO}")
+            return
+        self._start_jobs([official_demo_job()], settings_override=official_demo_settings())
+
     def stop_worker(self) -> None:
         if self.worker:
             self.worker.stop()
@@ -216,15 +228,19 @@ class MainWindow(QMainWindow):
         OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(OUTPUTS_DIR)))
 
-    def _start_jobs(self, jobs: list[VideoJob]) -> None:
+    def _start_jobs(self, jobs: list[VideoJob], settings_override: RunSettings | None = None) -> None:
         if not jobs:
             QMessageBox.information(self, "没有视频", "请先选择至少一个视频。")
             return
-        try:
-            settings = self._collect_settings()
-        except ValueError as exc:
-            QMessageBox.warning(self, "参数错误", str(exc))
-            return
+        if settings_override is None:
+            try:
+                settings = self._collect_settings()
+            except ValueError as exc:
+                QMessageBox.warning(self, "参数错误", str(exc))
+                return
+        else:
+            settings = settings_override
+            self.log("使用官方 Demo 基准配置：time_range=1.2-2.7, visible_side=left,front, IK+标记增强开启。")
 
         self._set_running(True)
         self.worker = Worker(jobs, settings)
@@ -242,10 +258,16 @@ class MainWindow(QMainWindow):
         persons = self.person_count_input.text().strip() or "all"
         if persons.lower() != "all":
             int(persons)
+        visible_side = self.visible_side_input.text().strip() or "auto"
+        allowed_sides = {"auto", "right", "left", "front", "back", "none"}
+        side_values = [part.strip() for part in visible_side.replace(";", ",").split(",") if part.strip()]
+        bad_sides = [value for value in side_values if value not in allowed_sides]
+        if bad_sides:
+            raise ValueError(f"可见侧只能使用 auto/right/left/front/back/none，错误值：{', '.join(bad_sides)}")
         return RunSettings(
             first_person_height=self.height_input.value(),
             participant_mass=self.mass_input.value(),
-            visible_side=self.visible_side_input.currentText(),
+            visible_side=visible_side,
             time_start=start,
             time_end=end,
             nb_persons_to_detect=persons,
@@ -269,6 +291,7 @@ class MainWindow(QMainWindow):
         self.refresh_button.setEnabled(not running)
         self.run_selected_button.setEnabled(not running)
         self.run_all_button.setEnabled(not running)
+        self.run_demo_button.setEnabled(not running)
         self.stop_button.setEnabled(running)
 
     def _show_environment_issues(self) -> None:
